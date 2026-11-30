@@ -1,5 +1,19 @@
 # Solo/co-op connection - current illustrated Broken Court
 
+## Hosted runs and recovery
+
+For the ordinary Broken Court run, choose **Create co-op** on the stronger playing device, send the six-character code, then have the other player choose **Join co-op**. Either laptop can create the room while travelling. Keep the host tab in the foreground. Each browser renders its own view. The host runs shared physics at 60 Hz. WebRTC connects the players directly when possible and uses the existing TURN configuration when needed.
+
+**Hosted room** is the default for this run. One SQLite-backed Cloudflare Durable Object admits two seats, forwards the WebRTC connection setup messages, and stores the latest confirmed safe boundary. Combat inputs and snapshots travel over WebRTC. The original Public Nostr and loopback modes remain available in Connection options for diagnostics and older scenes.
+
+- **Brief guest interruption.** Choose **Rejoin saved run** in the same browser. A surviving host freezes the world while waiting and resumes the same fight when the peer reconnects.
+- **Host closes or loses contact.** The other connected seat can take over after the 20-second lease expires and the next room check completes. The returning player uses **Rejoin saved run**. If both browsers closed, open the same build and rejoin from each saved browser. Each player keeps their original mage, upgrades and room choices. After host loss the current encounter restarts from the last confirmed safe boundary. Both players review readiness again.
+- **Lifetime.** A browser remembers its most recent hosted room. Creating another hosted run replaces that saved seat once admitted. Rooms expire seven days after creation. Seats belong to the browser profile that joined. Both clients must use the room's original game build. Finished attempts have no recoverable combat checkpoint.
+- **Coordination.** During a session the clients check the room about every 4.5 seconds. Only the elected host writes checkpoints. The server rejects superseded clients and fences writes with the current room generation and checkpoint revision. Renewed connections receive a fresh private WebRTC room. Once authority contact lapses the host stops local play. Entering a new fight waits for the current safe checkpoint to be acknowledged.
+- **Local verification.** Run `npm run dev` to serve the frontend, same-origin local room service and legacy test relay. Run `npx playwright test tests/browser/recovery.spec.ts` for the two-browser interruption and takeover scenario. Use `RUIN_BROWSER_CHANNEL=msedge` when testing with installed Edge. This test exercises WebRTC and a local SQLite Durable Object on one computer. Actual cross-country frame pacing and relay quality require measurements from both playing devices.
+
+## Earlier transport and gameplay notes
+
 Run Topology 0.3: routes are shared; upgrades remain personal. After personal rewards, both players vote on the same authored destinations. Votes can change until agreement; then both ready. No countdown, override or tie-breaker. Host validates actor/run/decision/boundary and transport epoch. Protocol 4 replicates the graph in static data and path/votes in live state. Public Nostr, TURN provider and existing connection limits are unchanged. Local-only safe checkpoints are documented in [RUN-TOPOLOGY](RUN-TOPOLOGY.md); persistence/rejoin/host reassignment remain future work. A future coordinator must allocate a new authority/session epoch on restore rather than treat this offline checkpoint's local party epoch as a network lease.
 
 
@@ -9,7 +23,7 @@ Guardian 0.1 changes only the finale: the Warden alternates living targets at ma
 
 Run `npm install` once, then `npm run dev`. Root http://127.0.0.1:5173/ opens the complete illustrated five-beat run. Begin run plays solo. Explicit `?scene=trial` and Lab scenes retain their diagnostics. See [run structure and personal rewards](RUN.md). Model A, balanced camera/tempo, 120 ms Secondary buffer and one base field per mage remain. Controls/settings start collapsed.
 
-For separate computers, open the same deployed build and keep Public Nostr selected. One player chooses Create co-op and copies the six-character room code; the partner enters it and presses Enter or Join co-op. Both Ready. After encounters one, three and four, each chooses a personal upgrade before party readiness. The final offer can include a compatible Theorem with its prerequisite printed on the card. Both ready again between encounters. Joining an active attempt is not supported.
+For the legacy Public Nostr transport, open the same deployed build and select Public Nostr on both devices. One player chooses Create co-op and copies the six-character room code; the partner enters it and presses Enter or Join co-op. Both Ready. After encounters one, three and four, each chooses a personal upgrade before party readiness. The final offer can include a compatible Theorem with its prerequisite printed on the card. Both ready again between encounters. Joining an active attempt is not supported.
 
 After victory/defeat, New run requests a fresh host-owned seed; Retry same seed preserves the offer sequence given the same choices. Both clear the previous build and health, create fresh run identity and wait for party readiness. Top Restart same seed abandons the attempt under the existing reset/readiness rules. The accepted TURN setup, TLS/443 fallback and one-hour credential lifetime without in-session renewal are unchanged. This milestone makes no new remote-laptop relay claim.
 

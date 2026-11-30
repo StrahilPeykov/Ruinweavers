@@ -1,5 +1,7 @@
+import { routeRunRoom, type RoomEnv } from "./run-room";
+export { RunRoom } from "./run-room";
 import { parseIceServers } from "./src/network/turn";
-export interface Env {
+export interface Env extends RoomEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
   // Runtime secrets, not VITE_ build variables. Neither option is enabled by default.
   TURN_ICE_SERVERS?: string;
@@ -67,6 +69,8 @@ export async function handleTurn(
 }
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    if (new URL(request.url).pathname.startsWith("/api/rooms/"))
+      return routeRunRoom(request, env);
     if (new URL(request.url).pathname === "/api/turn")
       return handleTurn(request, env);
     return env.ASSETS.fetch(request);

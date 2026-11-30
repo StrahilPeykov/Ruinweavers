@@ -1,6 +1,6 @@
 # Cloudflare deployment configuration
 
-Gameplay runs in the browser. `wrangler.jsonc` serves Vite's `dist` output with SPA fallback. A small `worker.ts` handles only `/api/turn` for optional relay credentials; all other requests use the ASSETS binding. No Cloudflare Vite plugin is required. Keeping a Wrangler config in the repository prevents automatic framework setup from attempting to rewrite `vite.config.ts`.
+Gameplay runs in the browser. `wrangler.jsonc` serves Vite's `dist` output with SPA fallback. The Worker handles `/api/turn` for relay credentials and `/api/rooms/*` for the two-seat coordinator and WebRTC signaling. Wrangler declares one SQLite Durable Object class and an admission rate limiter. Deploy the Worker, migration, and matching assets together. Other requests use the ASSETS binding. No Cloudflare Vite plugin is required. Keeping a Wrangler config in the repository prevents automatic framework setup from attempting to rewrite `vite.config.ts`.
 
 Cloudflare Workers Builds settings:
 

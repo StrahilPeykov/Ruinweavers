@@ -13,7 +13,7 @@ The default is the complete illustrated five-encounter solo/co-op run. [Play](ht
 
 Development links: `?scene=free`, `?scene=trial`, `?scene=run&art=off`, `?scene=trial/mixed&art=storybook|ink|illustrated`. Historical gallery URLs now explain their retirement and link to current media. The historical playable proof scenes remain. Controls/settings and instruments stay collapsed during normal play.
 
-Both remote players refresh the same deployed build. Create co-op → copy the six-character code → partner enters it and presses Enter → both Ready. Keep Public Nostr selected. Existing TURN arrangement is unchanged; [connection limits](docs/COOP.md).
+Both remote players refresh the same deployed build. Create co-op → copy the six-character code → partner enters it and presses Enter → both Ready. Keep **Hosted room** selected for a recoverable Broken Court run. The stronger playing device should usually create the room. After an interruption choose **Rejoin saved run** in the same browser. [Hosting, TURN and checkpoint recovery](docs/COOP.md).
 
 WASD move; pointer aim; LMB/J Primary (hold repeats); RMB/F/K Secondary; 1–4 select; Tab/Q cycle; Space dodge; E continue/revive. Optional wheel remains off by default. Mute, Pause and device-local Standard/Lightweight settings remain available. Instruments stay collapsed.
 

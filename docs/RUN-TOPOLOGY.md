@@ -34,7 +34,9 @@ Votes validate run ID, decision ID, boundary incarnation, actor ownership and of
 
 Protocol 4 sends the bounded graph only with static/bootstrap data. Live snapshots carry current path, boundary, decision/votes/selection and personal run state. Exact source build compatibility remains required. No change to public Nostr signaling or TURN.
 
-## Safe checkpoint contract (local only)
+## Safe checkpoint contract
+
+Hosted sessions now persist this contract at safe boundaries. Current runtime behavior and evidence are in [COOP](COOP.md). The design history below describes the initial offline milestone.
 
 `src/simulation/checkpoint.ts`: schema 1 includes run ID, seed, route version, visited node IDs, boundary incarnation, optional agreed next node, current personal reward offers/choices, carried actor HP and up to three upgrades per actor. Graph and offers are regenerated/validated. No projectiles, fields, bodies, contacts, enemy poses, Guardian maneuver, VFX, transport IDs or tokens are included.
 

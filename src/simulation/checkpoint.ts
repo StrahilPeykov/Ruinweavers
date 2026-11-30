@@ -1,4 +1,4 @@
-// Local contract only. No browser import endpoint, transport, storage or recovery service.
+// Shared validation for safe-boundary capture and recovery.
 import { Simulation } from "./simulation";
 import { prepareEncounter } from "./trial";
 import { Physics } from "../physics/world";

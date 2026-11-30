@@ -1,3 +1,10 @@
+import { RunConnection, savedRoom } from "./run-room";
+import type { Mage, RoomTicket } from "./room-contract";
+import {
+  captureCheckpoint,
+  restoreCheckpoint,
+  safePhase,
+} from "../simulation/checkpoint";
 import { loadTurnServers } from "./turn";
 import { summarizeRtc } from "../diagnostics/rtc";
 import type { Room, MessageAction, JoinRoom } from "@trystero-p2p/core";
@@ -45,7 +52,20 @@ export class CoopSession {
   snapshotBytes = 0;
   private snapshotEncoder = new TextEncoder();
   previousSnapshotAt = 0;
-  actorId = "mage-1";
+  actorId: Mage = "mage-1";
+  recovery?: RunConnection;
+  private nextSaveCheck = 0;
+  private waitingReady = new Map<Mage, number>();
+  private confirmReady(id: Mage) {
+    if (this.saveBoundary()) this.sim.ready(id);
+    else if (this.recovery)
+      this.waitingReady.set(id, this.recovery.saveRevision);
+  }
+  get partner(): Mage {
+    return this.actorId === "mage-1" ? "mage-2" : "mage-1";
+  }
+  savedCode = savedRoom()?.code;
+
   peerId = "";
   room?: Room;
   inputAction?: MessageAction<any>;
@@ -90,11 +110,17 @@ export class CoopSession {
     return this.status === "connected";
   }
   async leave(reset = true) {
+    this.recovery?.close();
+    this.recovery = undefined;
+    await this.leaveTransport(reset);
+  }
+  private async leaveTransport(reset: boolean, joining?: "host" | "guest") {
+    this.waitingReady.clear();
     this.generation++;
     const room = this.room;
     this.room = undefined;
-    this.role = "solo";
-    this.status = "solo";
+    this.role = joining ?? "solo";
+    this.status = joining ? "connecting" : "solo";
     this.message = "Solo trial";
     this.actorId = "mage-1";
     this.peerId = "";
@@ -115,9 +141,95 @@ export class CoopSession {
     await room?.leave();
   }
   async connect(role: "host" | "guest", code: string, strategy = "public") {
-    await this.leave();
+    if (strategy !== "hosted" || this.sim.config.scene !== "run") {
+      this.recovery?.close();
+      this.recovery = undefined;
+      return this.transport(
+        role,
+        code,
+        strategy === "hosted" ? "public" : strategy,
+      );
+    }
+    const clean = code.replace(/\s/g, "").toUpperCase();
+    if (!/^[A-Z2-9]{6}$/.test(clean)) {
+      this.role = role;
+      this.fail("Enter the six-character room code.");
+      return;
+    }
+    const saved = savedRoom();
+    if (saved?.code === clean) return this.resume();
+    await this.openManaged(
+      RunConnection.forAdmission(clean),
+      role === "host" ? "create" : "join",
+    );
+  }
+  async resume() {
+    const saved = savedRoom();
+    if (!saved) {
+      this.fail("This browser has no saved co-op seat.");
+      return;
+    }
+    await this.openManaged(saved, "resume");
+  }
+  private async openManaged(
+    credential: { code: string; token: string },
+    action: "create" | "join" | "resume",
+  ) {
+    const old = this.recovery;
+    const previous =
+      old?.credential.code === credential.code ? old.ticket : undefined;
+    old?.close();
+    const room: RunConnection = new RunConnection(
+      credential,
+      async (ticket, prior) => {
+        if (this.recovery !== room) return;
+        this.savedCode = credential.code;
+        const host = ticket.seat === ticket.host;
+        const last = prior ?? previous;
+        const keep =
+          host &&
+          last?.authority === ticket.authority &&
+          last.host === ticket.host &&
+          last?.seat === ticket.seat &&
+          !this.sim.replica &&
+          !!this.sim.state.party;
+        await this.transport(
+          host ? "host" : "guest",
+          credential.code,
+          "hosted",
+          ticket,
+          keep,
+        );
+      },
+      (msg) => {
+        if (this.recovery === room) this.fail(msg + " Rejoin your saved run.");
+      },
+    );
+    this.recovery = room;
+    this.role = action === "create" ? "host" : "guest";
+    this.status = "connecting";
+    this.strategy = "hosted";
+    this.message = "Opening the saved room…";
+    this.changed();
+    try {
+      await room.open(action, previous?.epoch);
+    } catch (e) {
+      if (this.recovery === room) this.fail(String(e));
+    }
+  }
+  private async transport(
+    role: "host" | "guest",
+    code: string,
+    strategy: string,
+    ticket?: RoomTicket,
+    keep = false,
+  ) {
+    const expected = this.generation + 1;
+    await this.leaveTransport(!keep, role);
+    if (this.generation !== expected) return;
+    if (ticket && this.recovery?.ticket !== ticket) return;
     this.role = role;
-    this.actorId = role === "host" ? "mage-1" : "mage-2";
+    this.actorId = ticket?.seat ?? (role === "host" ? "mage-1" : "mage-2");
     this.strategy = strategy;
     this.turnStatus = strategy === "local" ? "local" : "loading";
     this.lastConnectionError = "";
@@ -159,6 +271,30 @@ export class CoopSession {
     const generation = this.generation;
     let admittedPeer = "";
     try {
+      if (role === "host" && !keep && ticket?.finished)
+        throw Error("The previous run finished. Create a new room.");
+      if (role === "host" && !keep && ticket?.saved) {
+        const { checkpoint, config } = ticket.saved;
+        const restored = restoreCheckpoint(checkpoint, config, {
+          runId: checkpoint.runId,
+          boundary: checkpoint.boundary,
+        });
+        const { camera, cameraDistance, cameraPitch } = this.sim.config;
+        Object.assign(this.sim.config, restored.config, {
+          camera,
+          cameraDistance,
+          cameraPitch,
+        });
+        this.sim.physics.dispose();
+        this.sim.state = restored.state;
+        this.sim.physics = restored.physics;
+        this.sim.replica = false;
+        this.sim.runGeneration = restored.runGeneration;
+      }
+      if (role === "host" && ticket && this.sim.state.party) {
+        this.sim.state.party.ready = [];
+        this.sim.state.party.epoch++;
+      }
       const iceServers = strategy === "local" ? [] : await loadTurnServers();
       if (generation !== this.generation) return;
       this.turnStatus =
@@ -173,27 +309,39 @@ export class CoopSession {
         );
       this.changed();
       const module =
-        strategy === "local"
+        strategy === "local" || strategy === "hosted"
           ? await import("@trystero-p2p/ws-relay")
           : await import("trystero");
       if (generation !== this.generation) return;
       this.room = (module.joinRoom as JoinRoom)(
         {
           appId: "ruinweavers-coop-trial-01-v1",
-          password: this.code,
+          password: ticket?.channel ?? this.code,
           ...(strategy === "local"
             ? {
                 relayConfig: { urls: ["ws://127.0.0.1:4174"] },
                 rtcConfig: { iceServers: [] },
               }
             : {
+                ...(ticket
+                  ? {
+                      relayConfig: {
+                        urls: [
+                          location.origin.replace(/^http/, "ws") +
+                            "/api/rooms/" +
+                            this.code +
+                            "/signal",
+                        ],
+                      },
+                    }
+                  : {}),
                 turnConfig: iceServers,
                 ...(this.forceRelay
                   ? { rtcConfig: { iceTransportPolicy: "relay" as const } }
                   : {}),
               }),
         },
-        this.code,
+        ticket?.channel ?? this.code,
         {
           handshakeTimeoutMs: 8000,
           onPeerHandshake: async (_peer, send, receive) => {
@@ -207,7 +355,9 @@ export class CoopSession {
               hello?.build !== BUILD_ID ||
               hello.role === role ||
               !["host", "guest"].includes(hello.role) ||
-              (role === "host" && this.sim.state.trial?.status !== "ready")
+              (role === "host" &&
+                !ticket &&
+                this.sim.state.trial?.status !== "ready")
             )
               throw Error("Room full, incompatible, or trial already started");
             admittedPeer = _peer;
@@ -230,7 +380,12 @@ export class CoopSession {
       this.snapshotAction = this.room.makeAction("state");
       this.controlAction = this.room.makeAction("control");
       this.inputAction.onMessage = (data, { peerId }) => {
-        if (this.role !== "host" || peerId !== this.peerId) return;
+        if (
+          this.generation !== generation ||
+          this.role !== "host" ||
+          peerId !== this.peerId
+        )
+          return;
         if (
           this.remote.receive(
             data,
@@ -244,11 +399,12 @@ export class CoopSession {
           if (Number.isSafeInteger(data.eventAck))
             this.remoteEventAck = Math.max(this.remoteEventAck, data.eventAck);
           if (data.clear)
-            this.sim.state.actors["mage-2"].bufferedCast = undefined;
+            this.sim.state.actors[this.partner].bufferedCast = undefined;
         }
       };
       this.snapshotAction.onMessage = (data, { peerId }) => {
         if (
+          this.generation !== generation ||
           this.role !== "guest" ||
           peerId !== this.peerId ||
           data?.version !== PROTOCOL ||
@@ -335,10 +491,12 @@ export class CoopSession {
         record(this.snapshotApplyMs, performance.now() - receivedAt);
       };
       this.controlAction.onMessage = (data, { peerId }) => {
-        if (peerId !== this.peerId) return;
+        if (this.generation !== generation || peerId !== this.peerId) return;
         if (data?.type === "leave")
           this.fail(
-            "Partner disconnected. Attempt stopped. Return to solo or create a new room.",
+            this.recovery
+              ? "Partner disconnected. The fight is paused. Your partner can rejoin the saved run."
+              : "Partner disconnected. Attempt stopped. Return to solo or create a new room.",
           );
         if (
           this.role === "host" &&
@@ -346,32 +504,34 @@ export class CoopSession {
         ) {
           if (data.type === "choose")
             this.sim.chooseUpgrade(
-              "mage-2",
+              this.partner,
               data.runId,
               data.rewardId,
               data.upgrade,
             );
           if (data.type === "route")
             this.sim.voteRoute(
-              "mage-2",
+              this.partner,
               data.runId,
               data.decisionId,
               data.boundary,
               data.nodeId,
             );
-          if (data.type === "ready") this.sim.ready("mage-2");
+          if (data.type === "ready") this.confirmReady(this.partner);
           if (data.type === "replay" && typeof data.fresh === "boolean")
-            this.replayRequest("mage-2", data.runId, data.fresh);
-          if (data.type === "restart") this.restartRequest("mage-2");
+            this.replayRequest(this.partner, data.runId, data.fresh);
+          if (data.type === "restart") this.restartRequest(this.partner);
           if (data.type === "pause") this.togglePause();
         }
       };
       this.room.onPeerJoin = (peerId) => {
-        if (this.peerId) return;
+        if (this.generation !== generation || this.peerId) return;
         this.peerId = peerId;
         this.lastReceive = performance.now();
         if (role === "host") {
-          this.sim.addPartner();
+          if (!this.sim.state.party) this.sim.addPartner();
+          this.nextSaveCheck = 0;
+          this.saveBoundary();
           this.epoch = this.sim.state.party!.epoch;
           this.remoteEventAck = 0;
           this.remoteMetaAck = -1;
@@ -381,9 +541,11 @@ export class CoopSession {
         this.changed();
       };
       this.room.onPeerLeave = (peerId) => {
-        if (peerId === this.peerId)
+        if (this.generation === generation && peerId === this.peerId)
           this.fail(
-            "Partner disconnected. Attempt stopped. Return to solo or create a new room.",
+            this.recovery
+              ? "Partner disconnected. The fight is paused. Your partner can rejoin the saved run."
+              : "Partner disconnected. Attempt stopped. Return to solo or create a new room.",
           );
       };
       setTimeout(() => {
@@ -407,6 +569,7 @@ export class CoopSession {
     this.room = undefined;
     this.generation++;
     this.status = "failed";
+    this.waitingReady.clear();
     this.message = message;
     this.local.clear();
     this.remote.clear();
@@ -579,10 +742,16 @@ export class CoopSession {
     const elapsed = Math.min(0.1, (now - this.lastTick) / 1000);
     this.lastTick = now;
     if (!this.connected) return;
+    if (this.recovery && !this.recovery.valid()) {
+      this.fail("Room service disconnected. Rejoin your saved run.");
+      return;
+    }
     this.submit(input, now);
     if (now - this.lastReceive > 6000) {
       this.fail(
-        "Connection heartbeat lost. Attempt stopped; return to solo or create a new room.",
+        this.recovery
+          ? "Connection lost. Rejoin your saved run."
+          : "Connection heartbeat lost. Attempt stopped; return to solo or create a new room.",
       );
       return;
     }
@@ -601,17 +770,20 @@ export class CoopSession {
         while (this.accumulator >= 1 / 60) {
           const remote = this.remote.consume(now);
           if (this.remote.stale) {
-            const a = this.sim.state.actors["mage-2"];
+            const a = this.sim.state.actors[this.partner];
             if (a.bufferedCast) {
               a.bufferedCast = undefined;
               this.staleClears++;
             }
           }
           const stepStart = performance.now();
-          this.sim.stepParty({
-            "mage-1": this.local.consume(now),
-            "mage-2": remote,
-          });
+          const local = this.local.consume(now);
+          if ((local.interact || remote.interact) && !this.saveBoundary()) {
+            if (local.interact) this.confirmReady(this.actorId);
+            if (remote.interact) this.confirmReady(this.partner);
+            local.interact = remote.interact = false;
+          }
+          this.sim.stepParty({ [this.actorId]: local, [this.partner]: remote });
           record(this.hostStepMs, performance.now() - stepStart);
           if (this.sim.players[0].hp <= 0) this.local.clear();
           if (this.sim.players[1]?.hp <= 0) this.remote.clear();
@@ -629,6 +801,14 @@ export class CoopSession {
           }
         }
       } else this.accumulator = 0;
+      if (this.recovery && now >= this.nextSaveCheck) {
+        if (this.saveBoundary()) {
+          for (const [id, revision] of this.waitingReady)
+            if (revision === this.recovery.saveRevision) this.sim.ready(id);
+          this.waitingReady.clear();
+        }
+        this.nextSaveCheck = now + 200;
+      }
       if (now - this.lastSnapshot >= 50 && this.snapshotAction) {
         this.lastSnapshot = now;
         const t = performance.now();
@@ -724,9 +904,21 @@ export class CoopSession {
         { target: this.peerId },
       );
   }
+  private saveBoundary() {
+    const room = this.recovery;
+    if (!room || this.role !== "host" || !this.sim.state.party) return true;
+    const state = this.sim.state;
+    if (state.trial?.status === "victory" || state.trial?.status === "defeat")
+      return room.save(null);
+    if (!safePhase(state)) return true;
+    return room.save({
+      checkpoint: captureCheckpoint(state),
+      config: this.sim.config,
+    });
+  }
   ready() {
     if (!this.connected) return;
-    if (this.role === "host") this.sim.ready(this.actorId);
+    if (this.role === "host") this.confirmReady(this.actorId);
     else
       void this.controlAction?.send(
         { type: "ready", epoch: this.epoch },
@@ -777,7 +969,7 @@ export class CoopSession {
   }
   restart() {
     if (!this.connected) return;
-    if (this.role === "host") this.restartRequest("mage-1");
+    if (this.role === "host") this.restartRequest(this.actorId);
     else
       void this.controlAction?.send(
         { type: "restart", epoch: this.epoch },
