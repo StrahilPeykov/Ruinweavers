@@ -27,6 +27,7 @@ export type SafePhase =
   | "NEXT_ENCOUNTER_READY";
 export interface RunCheckpoint {
   schema: 1;
+  steamDiscovered?: true;
   runId: string;
   seed: number;
   routeVersion: number;
@@ -53,6 +54,7 @@ export function captureCheckpoint(s: State): RunCheckpoint {
   return structuredClone({
     schema: 1,
     runId: run.id,
+    steamDiscovered: run.steamDiscovered,
     seed: s.seed,
     routeVersion: route.version,
     boundary: route.boundary,
@@ -79,6 +81,7 @@ export function restoreCheckpoint(
   const c = structuredClone(data);
   if (
     c.schema !== 1 ||
+    (c.steamDiscovered !== undefined && c.steamDiscovered !== true) ||
     c.routeVersion !== ROUTE_VERSION ||
     c.runId !== expected.runId ||
     c.boundary !== expected.boundary ||
@@ -143,6 +146,7 @@ export function restoreCheckpoint(
     route.boundary = c.boundary;
     s.run = {
       id: c.runId,
+      steamDiscovered: c.steamDiscovered,
       route,
       upgrades: Object.fromEntries(
         c.actors.map((a) => [a.id, [...a.upgrades]]),

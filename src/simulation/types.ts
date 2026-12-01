@@ -79,6 +79,7 @@ export interface MagicEvent {
   type: string;
   source: string;
   primedBy?: string;
+  firstSteam?: { heat?: string; moisture?: string };
   target?: string;
   principle?: Principle;
   pos: Vec;

@@ -353,12 +353,19 @@ export class Simulation {
       const primedBy = op.heat ? priorWetSource : priorHeatSource;
       if (s.actors[primedBy] && s.actors[source] && primedBy !== source)
         this.outcome(`cross-reaction:${primedBy}:${source}:${e.id}`);
-      this.event("steam", source, e.pos, {
+      const steam = this.event("steam", source, e.pos, {
         primedBy,
         target: e.id,
         value: consumed,
         duration: 1.2,
       });
+      if (s.run?.route && !s.run.steamDiscovered && s.trial?.status === "active") {
+        s.run.steamDiscovered = true;
+        steam.firstSteam = {
+          heat: e.sources.heat,
+          moisture: e.sources.wet,
+        };
+      }
       this.damage(e, consumed * 28, source, "steam");
       if (!transferred && hasUpgrade(s, source, "shared-vapour")) {
         const neighbors = this.nearby(e.pos, 2, source).filter(

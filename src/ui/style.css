@@ -213,8 +213,22 @@ kbd {
   padding: 5px 10px;
   white-space: nowrap;
 }
-#inspect:empty {
+#inspect:has(#inspect-target:empty):has(#steam-cue:empty) {
   display: none;
+}
+#inspect:has(#steam-cue:not(:empty)) {
+  background: #20383d;
+  border-inline-start: 3px solid #91d2d3;
+  padding: 7px 12px;
+  text-align: center;
+}
+#steam-cue {
+  color: #d9f6ed;
+  font-size: 14px;
+  font-weight: 600;
+}
+#steam-cue:not(:empty) + #inspect-target:not(:empty) {
+  margin-top: 3px;
 }
 #notice {
   position: absolute;

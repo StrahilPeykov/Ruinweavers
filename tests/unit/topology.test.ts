@@ -14,6 +14,7 @@ import {
 } from "../../src/simulation/checkpoint";
 import { idleInput } from "../../src/simulation/types";
 import { encodeSnapshot, WireReader } from "../../src/network/wire";
+import { FirstSteamReadout } from "../../src/ui/cast-feedback";
 beforeAll(initPhysics);
 const make = (pair = false) => {
   const s = new Simulation(configFromQuery("?scene=run&seed=123"));
@@ -287,3 +288,53 @@ it("final safe boundary rebuilds the Warden with carried personal builds and no 
   s.dispose();
   restored.dispose();
 });
+
+it.each([true, false])(
+  "attributes the first shared steam in both cast orders (heat first: %s)",
+  (heatFirst) => {
+    const s = make(true);
+    ready(s);
+    const [a, b] = s.state.entities.filter((e) => e.ai);
+    const first = heatFirst ? { heat: 75 } : { water: 0.8 };
+    const second = heatFirst ? { water: 0.8 } : { heat: 75 };
+    const host = new FirstSteamReadout();
+    const guest = new FirstSteamReadout();
+    s.apply(a, first, "mage-1", "prime");
+    expect(host.text(s.state, "mage-1", 0)).toBe("");
+    s.apply(a, second, "mage-2", "transform");
+    const snapshot = encodeSnapshot(s.state, s.config, 1, false, true);
+    const replica = new WireReader().read(
+      JSON.parse(JSON.stringify(snapshot)),
+      s.state,
+    )!;
+    const heat = "Steam · Your heat + your partner’s moisture";
+    const moisture = "Steam · Your moisture + your partner’s heat";
+    expect(host.text(s.state, "mage-1", 1)).toBe(heatFirst ? heat : moisture);
+    expect(guest.text(replica, "mage-2", 1)).toBe(heatFirst ? moisture : heat);
+    s.apply(b, first, "mage-2", "prime");
+    s.apply(b, second, "mage-1", "transform");
+    expect(s.state.events.filter((e) => e.firstSteam)).toHaveLength(1);
+    expect(host.text(s.state, "mage-1", 5)).toBe("");
+    clear(s);
+    const checkpoint = captureCheckpoint(s.state);
+    const restored = restoreCheckpoint(checkpoint, s.config, {
+      runId: checkpoint.runId,
+      boundary: checkpoint.boundary,
+    });
+    expect(restored.state.run!.steamDiscovered).toBe(true);
+    expect(new FirstSteamReadout().text(restored.state, "mage-1", 0)).toBe("");
+    s.restartRun(s.state.run!.id, 123);
+    ready(s);
+    const target = s.state.entities.find((e) => e.ai)!;
+    s.apply(target, first, "mage-1", "prime");
+    s.apply(target, second, "mage-1", "transform");
+    expect(host.text(s.state, "mage-1", 6)).toBe(
+      "Steam · You supplied heat and moisture",
+    );
+    expect(guest.text(s.state, "mage-2", 6)).toBe(
+      "Steam · Your partner supplied heat and moisture",
+    );
+    restored.dispose();
+    s.dispose();
+  },
+);

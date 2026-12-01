@@ -14,7 +14,7 @@ import { CAST, PRINCIPLES, SCENES, type Config } from "../experiments/config";
 import type { Input } from "../input/input";
 import type { State } from "../simulation/types";
 import type { View } from "../render/view";
-import { localCastFeedback } from "./cast-feedback";
+import { FirstSteamReadout, localCastFeedback } from "./cast-feedback";
 export class UI {
   root: HTMLElement;
   last = 0;
@@ -22,6 +22,7 @@ export class UI {
   routeKey = "";
   buildKey = "";
   phaseKey = "";
+  private firstSteam = new FirstSteamReadout();
   pointerButtons = 0;
   freshPointerPress = false;
   network?: CoopSession;
@@ -84,7 +85,7 @@ export class UI {
       <details><summary>Selected tunables</summary><label>Move speed<input id="moveSpeed" type="range" min="3" max="8" step=".1"></label><label>Dodge distance<input id="dodgeDistance" type="range" min="2" max="5" step=".1"></label><label>Dodge recovery<input id="dodgeRecovery" type="range" min=".4" max="1.4" step=".05"></label><label>Cast recovery multiplier<input id="castRecovery" type="range" min=".65" max="1.5" step=".05"></label><label>Secondary buffer (seconds; 0 disables)<input id="inputBuffer" type="range" min="0" max=".15" step=".01"></label><label>Secondary capacity<input id="secondaryCapacity" type="number" min="1" max="3"></label><label>Secondary fallback<select id="fallback"><option value="KeyF">F</option><option value="KeyR">R</option><option value="ShiftLeft">Left Shift</option></select></label><label>Next Principle<select id="cycle"><option value="Tab">Tab</option><option value="KeyC">C</option><option value="KeyR">R</option></select></label><label class="check"><input id="wheel" type="checkbox"> Optional wheel cycling</label></details>
       <details><summary>Controls & rules</summary><p>WASD moves; pointer aims independently. Hold LMB or J for Primary. RMB, F or K for discrete Secondary. 1–4 select; Tab next; Q previous. Space dodges. E toggles pressure near the ballast plate.</p><p>Heat + moisture → steam. Thermal shock weakens structure. Force moves mass and exploits fracture. Stone binds and stabilizes. The plate responds to weight.</p><p>Trackpad: aim with one finger, cast using J / F or K. Palm rejection and keyboard rollover require testing on your hardware. Both mouse bindings stay available.</p><p>One major field at a time. A new Secondary dissolves the old; residual target states remain. Stone slabs bridge the gap and obstruct low bolts. No mana.</p></details>
       <button id="combat-reset">Reset combat station</button> <button id="export">Export observations</button><pre id="metrics"></pre><p id="feedback" role="status"></p></aside>
-      <section id="trial-card" hidden><div class="eyebrow" id="run-eyebrow">CO-OP TRIAL 0.1</div><h2 id="trial-title"></h2><p id="trial-copy"></p><div id="reward-cards" hidden></div><div id="route-cards" hidden></div><p id="route-status" role="status"></p><button id="trial-action">Start trial</button><button id="retry-seed" hidden>Retry same seed</button><div id="net-setup"><hr><p>Or share this trial with one partner</p><label>Room code<input id="room-code" placeholder="e.g. K7M9Q2" maxlength="15" autocomplete="off" spellcheck="false" autocapitalize="characters"></label><div class="net-buttons"><button id="create-room">Create co-op</button><button id="join-room">Join co-op</button><button id="resume-room" hidden>Rejoin saved run</button></div><details><summary>Connection options</summary><label>Signaling<select id="signaling"><option value="hosted">Hosted room · run recovery</option><option value="public">Public Nostr · internet</option><option value="local">Local relay · same machine test</option></select></label><small>Use the same build and connection option. For action co-op, create the room on the device that runs the fight most smoothly. Direct WebRTC uses TURN when a relay is needed and available.</small></details></div><div id="room-share" hidden><label for="share-code">Share this room code</label><div class="room-share-row"><input id="share-code" aria-label="Your room code" readonly spellcheck="false"><button id="copy-code">Copy code</button></div><p id="copy-feedback" role="status" aria-live="polite"></p></div><p id="room-status" role="status"></p><button id="leave-room" hidden>Return to solo</button><p class="trial-keys">E to continue · WASD move · LMB cast · RMB / F secondary · Space dodge</p></section><div id="inspect"></div><div id="cast-feedback" role="status"></div><div id="notice" hidden></div>
+      <section id="trial-card" hidden><div class="eyebrow" id="run-eyebrow">CO-OP TRIAL 0.1</div><h2 id="trial-title"></h2><p id="trial-copy"></p><div id="reward-cards" hidden></div><div id="route-cards" hidden></div><p id="route-status" role="status"></p><button id="trial-action">Start trial</button><button id="retry-seed" hidden>Retry same seed</button><div id="net-setup"><hr><p>Or share this trial with one partner</p><label>Room code<input id="room-code" placeholder="e.g. K7M9Q2" maxlength="15" autocomplete="off" spellcheck="false" autocapitalize="characters"></label><div class="net-buttons"><button id="create-room">Create co-op</button><button id="join-room">Join co-op</button><button id="resume-room" hidden>Rejoin saved run</button></div><details><summary>Connection options</summary><label>Signaling<select id="signaling"><option value="hosted">Hosted room · run recovery</option><option value="public">Public Nostr · internet</option><option value="local">Local relay · same machine test</option></select></label><small>Use the same build and connection option. For action co-op, create the room on the device that runs the fight most smoothly. Direct WebRTC uses TURN when a relay is needed and available.</small></details></div><div id="room-share" hidden><label for="share-code">Share this room code</label><div class="room-share-row"><input id="share-code" aria-label="Your room code" readonly spellcheck="false"><button id="copy-code">Copy code</button></div><p id="copy-feedback" role="status" aria-live="polite"></p></div><p id="room-status" role="status"></p><button id="leave-room" hidden>Return to solo</button><p class="trial-keys">E to continue · WASD move · LMB cast · RMB / F secondary · Space dodge</p></section><div id="inspect"><div id="steam-cue" role="status"></div><div id="inspect-target"></div></div><div id="cast-feedback" role="status"></div><div id="notice" hidden></div>
       <div id="upgrades"></div><footer><div id="principles">${PRINCIPLES.map((p, i) => `<div data-principle="${p}"><kbd>${i + 1}</kbd><span>${p}</span></div>`).join("")}</div><div id="spell"></div><div id="control-hint" class="hint">WASD move · LMB / J cast · RMB / F secondary · Space dodge · Tab / Q cycle</div><div id="health"></div></footer>`;
     const byId = (id: string) =>
       this.root.querySelector<HTMLElement>(`#${id}`)!;
@@ -409,9 +410,10 @@ export class UI {
       target &&
       Math.hypot(target.pos.x - actor.aim.x, target.pos.z - actor.aim.z) < 1.8
     ) {
-      labels["inspect"] =
+      labels["inspect-target"] =
         `${target.label} · ${Math.ceil(target.hp)} integrity${target.wet > 0.1 ? " · Wet" : ""}${target.heat > 25 ? " · Heated" : ""}${target.burning ? " · Burning" : ""}${target.cohesion < -0.25 ? " · Fractured" : ""}${target.cohesion > 0.25 ? " · Bound" : ""}${Math.hypot(target.velocity.x, target.velocity.z) > 1 ? " · Displaced" : ""}`;
-    } else labels["inspect"] = "";
+    } else labels["inspect-target"] = "";
+    labels["steam-cue"] = this.firstSteam.text(s, player.id, now);
     const localFeedback = localCastFeedback(s, player.id);
     const placement = view.simulation.withActor(view.actorId, () =>
       view.simulation.targeting(
@@ -443,7 +445,9 @@ export class UI {
     }
     card.hidden = !trial || trial.status === "active" || paused;
     get("cast-feedback").hidden = !!trial && trial.status !== "active";
-    get("inspect").hidden = !!trial && trial.status !== "active";
+    const hideTarget = !!trial && trial.status !== "active";
+    get("inspect-target").hidden = hideTarget;
+    get("inspect").hidden = hideTarget && !labels["steam-cue"];
     labels["reset"] = trial ? "Restart trial" : "Reset lab";
     labels["mode-title"] = trial ? "/ COMBAT TRIAL" : "/ MAGIC LAB";
     if (trial) {

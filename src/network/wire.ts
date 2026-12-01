@@ -67,6 +67,7 @@ export function encodeSnapshot(
       run: s.run
         ? {
             id: s.run.id,
+            steamDiscovered: s.run.steamDiscovered,
             upgrades: s.run.upgrades,
             reward: s.run.reward,
             route: s.run.route

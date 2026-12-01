@@ -126,6 +126,7 @@ export interface Reward {
 }
 export interface RunState {
   id: string;
+  steamDiscovered?: true;
   upgrades: Record<string, UpgradeId[]>;
   reward?: Reward;
   route?: RouteState;
