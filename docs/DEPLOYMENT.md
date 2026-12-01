@@ -21,7 +21,7 @@ This builds the game and runs Wrangler in dry-run mode. Standing workflow (2026-
 
 The reported `Cannot modify Vite config: could not find a valid plugins array` error came from Wrangler automatic configuration, not TypeScript or the game. The preceding esbuild install-script warning was not the failure shown in that log.
 
-Wrangler is pinned to 4.130.0 for reproducible CI. Its Miniflare dependency pins sharp 0.35.2; a scoped override selects the patched 0.35.4 release for GHSA-rgj7-g3m4-5g8c. Remove the override when upstream includes the fix.
+Wrangler is pinned to 4.130.0 for reproducible CI. Its Miniflare dependency pins sharp 0.35.2. A package-wide override selects the patched 0.35.4 release for GHSA-rgj7-g3m4-5g8c. Workers Builds uses npm 10.9.2, which rejected the lockfile with a Miniflare-only override. Remove the override when upstream includes the fix and a clean CI install passes.
 
 References: [Cloudflare static assets](https://developers.cloudflare.com/workers/static-assets/), [Workers Builds configuration](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/).
 

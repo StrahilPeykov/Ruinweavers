@@ -28,9 +28,7 @@
     "trystero": "^0.25.4"
   },
   "overrides": {
-    "miniflare": {
-      "sharp": "0.35.4"
-    }
+    "sharp": "0.35.4"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20260910.1",
